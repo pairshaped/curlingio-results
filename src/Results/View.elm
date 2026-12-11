@@ -278,7 +278,7 @@ viewFetchError theme message =
 viewItems : Flags -> List Translation -> ItemFilter -> ItemsResult -> Element Msg
 viewItems flags translations itemFilter items =
     let
-        { theme, section, registration } =
+        { theme, section, registration, device } =
             flags
 
         viewPaging =
@@ -437,16 +437,15 @@ viewItems flags translations itemFilter items =
                         |> Array.slice ((itemFilter.page - 1) * 10) (itemFilter.page * 10)
                         |> Array.toList
 
-                viewItemName item =
-                    let
-                        newPath =
-                            case section of
-                                ProductsSection ->
-                                    "/products/" ++ String.fromInt item.id
+                itemPath item =
+                    case section of
+                        ProductsSection ->
+                            "/products/" ++ String.fromInt item.id
 
-                                _ ->
-                                    "/events/" ++ String.fromInt item.id
-                    in
+                        _ ->
+                            "/events/" ++ String.fromInt item.id
+
+                viewItemName item =
                     column
                         [ El.spacingXY 0 5
                         , El.paddingXY 10 15
@@ -454,7 +453,7 @@ viewItems flags translations itemFilter items =
                         , Border.widthEach { bottom = 1, left = 0, right = 0, top = 0 }
                         , El.htmlAttribute (class "cio__item_name")
                         ]
-                        [ el [ Font.color theme.primary, El.pointer, Events.onClick (NavigateTo newPath) ] (text item.name)
+                        [ el [ Font.color theme.primary, El.pointer, Events.onClick (NavigateTo (itemPath item)) ] (text item.name)
                         , el [ Font.size 13 ] (text (Maybe.withDefault " " item.summary))
                         ]
 
@@ -489,6 +488,22 @@ viewItems flags translations itemFilter items =
                     else
                         viewItemCell (text " ")
 
+                viewItemRegisterButton alignment addToCartUrl addToCartText =
+                    button
+                        [ Background.color theme.primary
+
+                        -- , Font.color theme.white -- Commented out in favour of using !important to deal with host site overrides.
+                        , El.htmlAttribute (attribute "style" "color: white !important;")
+                        , Font.size 14
+                        , alignment
+                        , El.padding 8
+                        , Border.rounded 3
+                        , El.focused [ Background.color theme.primary ]
+                        ]
+                        { onPress = Just (NavigateOut addToCartUrl)
+                        , label = text addToCartText
+                        }
+
                 viewItemRegister item =
                     if registration then
                         case item.noRegistrationMessage of
@@ -504,55 +519,102 @@ viewItems flags translations itemFilter items =
                                             , Border.widthEach { bottom = 1, left = 0, right = 0, top = 0 }
                                             , El.htmlAttribute (class "cio__item_register")
                                             ]
-                                            (button
-                                                [ Background.color theme.primary
-
-                                                -- , Font.color theme.white -- Commented out in favour of using !important to deal with host site overrides.
-                                                , El.htmlAttribute (attribute "style" "color: white !important;")
-                                                , Font.size 14
-                                                , El.alignRight
-                                                , El.padding 8
-                                                , Border.rounded 3
-                                                , El.focused [ Background.color theme.primary ]
-                                                ]
-                                                { onPress = Just (NavigateOut addToCartUrl)
-                                                , label = text addToCartText
-                                                }
-                                            )
+                                            (viewItemRegisterButton El.alignRight addToCartUrl addToCartText)
 
                                     _ ->
                                         viewItemCell (text " ")
 
                     else
                         viewItemCell (text " ")
-            in
-            row [ El.width El.fill ]
-                [ El.table [ El.spacingXY 0 15, El.htmlAttribute (class "cio__items_table") ]
-                    { data = pagedItems
-                    , columns =
-                        [ { header = El.none
-                          , width = El.fill
-                          , view = viewItemName
-                          }
-                        , { header = El.none
-                          , width = El.fill
-                          , view = viewItemOccursOn
-                          }
-                        , { header = El.none
-                          , width = El.fill
-                          , view = viewItemLocation
-                          }
-                        , { header = El.none
-                          , width = El.fill
-                          , view = viewItemPrice
-                          }
-                        , { header = El.none
-                          , width = El.fill
-                          , view = viewItemRegister
-                          }
+
+                -- Phones get one stacked block per item (name, dates, location) because five
+                -- table columns of unwrapped text don't fit and WebKit draws them over each other.
+                viewItemStacked item =
+                    let
+                        optionalLine attrs maybeText =
+                            case maybeText of
+                                Just value ->
+                                    [ El.paragraph attrs [ text value ] ]
+
+                                Nothing ->
+                                    []
+
+                        registerLines =
+                            if registration then
+                                optionalLine [ El.htmlAttribute (class "cio__item_price") ] item.price
+                                    ++ (case ( item.noRegistrationMessage, item.addToCartUrl, item.addToCartText ) of
+                                            ( Just msg, _, _ ) ->
+                                                optionalLine [ El.htmlAttribute (class "cio__item_register") ] (Just msg)
+
+                                            ( Nothing, Just addToCartUrl, Just addToCartText ) ->
+                                                [ el [ El.paddingXY 0 5, El.htmlAttribute (class "cio__item_register") ]
+                                                    (viewItemRegisterButton El.alignLeft addToCartUrl addToCartText)
+                                                ]
+
+                                            _ ->
+                                                []
+                                       )
+
+                            else
+                                []
+                    in
+                    column
+                        [ El.width El.fill
+                        , El.spacingXY 0 5
+                        , El.paddingXY 10 15
+                        , Border.color theme.grey
+                        , Border.widthEach { bottom = 1, left = 0, right = 0, top = 0 }
+                        , El.htmlAttribute (class "cio__item")
                         ]
-                    }
-                ]
+                        ([ El.paragraph
+                            [ Font.color theme.primary
+                            , El.pointer
+                            , Events.onClick (NavigateTo (itemPath item))
+                            , El.htmlAttribute (class "cio__item_name")
+                            ]
+                            [ text item.name ]
+                         ]
+                            ++ optionalLine [ Font.size 13 ] item.summary
+                            ++ optionalLine [ El.htmlAttribute (class "cio__item_occurs_on") ] item.occursOn
+                            ++ optionalLine [ El.htmlAttribute (class "cio__item_location") ] item.location
+                            ++ optionalLine [ Font.size 13 ] item.venue
+                            ++ registerLines
+                        )
+            in
+            if device.class == El.Phone then
+                column [ El.width El.fill, El.htmlAttribute (class "cio__items_stacked") ]
+                    (List.map viewItemStacked pagedItems)
+
+            else
+                row [ El.width El.fill ]
+                    [ El.table [ El.spacingXY 0 15, El.htmlAttribute (class "cio__items_table") ]
+                        { data = pagedItems
+                        , columns =
+                            -- Shrink columns size to their text. WebKit doesn't keep fill (1fr) columns
+                            -- at least as wide as their unwrapped text, so long names overlapped the dates.
+                            [ { header = El.none
+                              , width = El.shrink
+                              , view = viewItemName
+                              }
+                            , { header = El.none
+                              , width = El.shrink
+                              , view = viewItemOccursOn
+                              }
+                            , { header = El.none
+                              , width = El.shrink
+                              , view = viewItemLocation
+                              }
+                            , { header = El.none
+                              , width = El.fill
+                              , view = viewItemPrice
+                              }
+                            , { header = El.none
+                              , width = El.fill
+                              , view = viewItemRegister
+                              }
+                            ]
+                        }
+                    ]
         , viewPaging
         ]
 
